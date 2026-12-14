@@ -435,9 +435,52 @@
     .proof-header {
       display: flex;
       align-items: flex-start;
-      gap: 14px;
+      justify-content: space-between;
+      gap: 16px;
       padding-bottom: 18px;
       border-bottom: 1px solid var(--border);
+    }
+
+    .proof-header-main {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .proof-qr-wrap {
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .proof-qr-box {
+      padding: 8px;
+      border-radius: 8px;
+    }
+
+    .qr-svg-compact {
+      display: block;
+      width: 108px;
+      height: 108px;
+    }
+
+    .proof-qr-caption {
+      font-size: 0.7rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .proof-footer-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
     }
 
     .proof-check-icon {
@@ -1328,6 +1371,82 @@
         );
       }
 
+      function buildQrSvgData(url) {
+        try {
+          const matrix = generateQrMatrix(url);
+          const paths = [];
+          for (let r = 0; r < matrix.length; r += 1) {
+            for (let c = 0; c < matrix.length; c += 1) {
+              if (matrix[r][c] === 1) {
+                paths.push("M" + c + "," + r + "h1v1h-1z");
+              }
+            }
+          }
+          return {
+            matrix: matrix,
+            size: matrix.length,
+            pathData: paths.join(""),
+            error: null
+          };
+        } catch (err) {
+          return { matrix: null, size: 0, pathData: "", error: err.message };
+        }
+      }
+
+      function downloadQrPng(matrix, filename) {
+        if (!matrix) return;
+        const quiet = 4;
+        const scale = 8;
+        const total = (matrix.length + quiet * 2) * scale;
+        const canvas = document.createElement("canvas");
+        canvas.width = total;
+        canvas.height = total;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, total, total);
+        ctx.fillStyle = "#000000";
+        for (let r = 0; r < matrix.length; r += 1) {
+          for (let c = 0; c < matrix.length; c += 1) {
+            if (matrix[r][c] === 1) {
+              ctx.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale);
+            }
+          }
+        }
+        const link = document.createElement("a");
+        link.download = filename;
+        link.href = canvas.toDataURL("image/png");
+        link.click();
+      }
+
+      function QrSvgBox(props) {
+        const qrResult = props.qrResult;
+        if (qrResult.error) {
+          return h("p", { className: "field-error" }, qrResult.error);
+        }
+        return h(
+          "div",
+          { className: "qr-box" + (props.boxClass ? " " + props.boxClass : "") },
+          h(
+            "svg",
+            {
+              className: props.svgClass || "qr-svg",
+              viewBox: "-4 -4 " + (qrResult.size + 8) + " " + (qrResult.size + 8),
+              role: "img",
+              "aria-label": props.label,
+              shapeRendering: "crispEdges"
+            },
+            h("rect", {
+              x: -4,
+              y: -4,
+              width: qrResult.size + 8,
+              height: qrResult.size + 8,
+              fill: "#ffffff"
+            }),
+            h("path", { d: qrResult.pathData, fill: "#000000" })
+          )
+        );
+      }
+
       function QrCodePanel(props) {
         const record = props.record;
         const [baseUrl, setBaseUrl] = React.useState(getDefaultQrBaseUrl);
@@ -1342,53 +1461,16 @@
 
         const qrResult = React.useMemo(
           function () {
-            try {
-              const matrix = generateQrMatrix(qrUrl);
-              const paths = [];
-              for (let r = 0; r < matrix.length; r += 1) {
-                for (let c = 0; c < matrix.length; c += 1) {
-                  if (matrix[r][c] === 1) {
-                    paths.push("M" + c + "," + r + "h1v1h-1z");
-                  }
-                }
-              }
-              return {
-                matrix: matrix,
-                size: matrix.length,
-                pathData: paths.join(""),
-                error: null
-              };
-            } catch (err) {
-              return { matrix: null, size: 0, pathData: "", error: err.message };
-            }
+            return buildQrSvgData(qrUrl);
           },
           [qrUrl]
         );
 
         function handleDownloadPng() {
-          if (!qrResult.matrix) return;
-          const matrix = qrResult.matrix;
-          const quiet = 4;
-          const scale = 8;
-          const total = (matrix.length + quiet * 2) * scale;
-          const canvas = document.createElement("canvas");
-          canvas.width = total;
-          canvas.height = total;
-          const ctx = canvas.getContext("2d");
-          ctx.fillStyle = "#ffffff";
-          ctx.fillRect(0, 0, total, total);
-          ctx.fillStyle = "#000000";
-          for (let r = 0; r < matrix.length; r += 1) {
-            for (let c = 0; c < matrix.length; c += 1) {
-              if (matrix[r][c] === 1) {
-                ctx.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale);
-              }
-            }
-          }
-          const link = document.createElement("a");
-          link.download = (record.internId || "completion-proof") + "-completion-qr.png";
-          link.href = canvas.toDataURL("image/png");
-          link.click();
+          downloadQrPng(
+            qrResult.matrix,
+            (record.internId || "completion-proof") + "-completion-qr.png"
+          );
         }
 
         function handleCopyLink() {
@@ -1405,30 +1487,10 @@
         return h(
           "div",
           { className: "qr-panel" },
-          qrResult.error
-            ? h("p", { className: "field-error" }, qrResult.error)
-            : h(
-                "div",
-                { className: "qr-box" },
-                h(
-                  "svg",
-                  {
-                    className: "qr-svg",
-                    viewBox: "-4 -4 " + (qrResult.size + 8) + " " + (qrResult.size + 8),
-                    role: "img",
-                    "aria-label": "QR code for " + record.internId,
-                    shapeRendering: "crispEdges"
-                  },
-                  h("rect", {
-                    x: -4,
-                    y: -4,
-                    width: qrResult.size + 8,
-                    height: qrResult.size + 8,
-                    fill: "#ffffff"
-                  }),
-                  h("path", { d: qrResult.pathData, fill: "#000000" })
-                )
-              ),
+          h(QrSvgBox, {
+            qrResult: qrResult,
+            label: "QR code for " + record.internId
+          }),
           h(
             "div",
             { className: "qr-info" },
@@ -1778,6 +1840,18 @@
       function ScannedDetailsPage(props) {
         const record = props.record;
         const portalHref = window.location.pathname || "/";
+        const qrUrl = React.useMemo(
+          function () {
+            return record ? buildQrTargetUrl(record, getDefaultQrBaseUrl()) : "";
+          },
+          [record]
+        );
+        const qrResult = React.useMemo(
+          function () {
+            return qrUrl ? buildQrSvgData(qrUrl) : { matrix: null, size: 0, pathData: "", error: null };
+          },
+          [qrUrl]
+        );
 
         if (!record) {
           return h(
@@ -1816,17 +1890,32 @@
           h(
             "div",
             { className: "proof-header" },
-            h(ProofCheckIcon),
             h(
               "div",
-              null,
-              h("span", { className: "proof-kicker" }, "Internship Successfully Completed"),
-              h("h2", { id: "details-heading", className: "reg-title" }, record.fullName),
+              { className: "proof-header-main" },
+              h(ProofCheckIcon),
               h(
-                "p",
-                { className: "reg-desc" },
-                orgName + " — Official Internship Completion Proof"
+                "div",
+                null,
+                h("span", { className: "proof-kicker" }, "Internship Successfully Completed"),
+                h("h2", { id: "details-heading", className: "reg-title" }, record.fullName),
+                h(
+                  "p",
+                  { className: "reg-desc" },
+                  orgName + " — Official Internship Completion Proof"
+                )
               )
+            ),
+            h(
+              "div",
+              { className: "proof-qr-wrap" },
+              h(QrSvgBox, {
+                qrResult: qrResult,
+                boxClass: "proof-qr-box",
+                svgClass: "qr-svg-compact",
+                label: "Verification QR code for " + record.internId
+              }),
+              h("span", { className: "proof-qr-caption" }, "Scan to Verify")
             )
           ),
           h(
@@ -1871,15 +1960,33 @@
             { className: "proof-footer" },
             h("span", null, "Verified Record • Intern ID: " + record.internId + " • " + orgName),
             h(
-              "button",
-              {
-                type: "button",
-                className: "btn-primary no-print",
-                onClick: function () {
-                  window.print();
-                }
-              },
-              "Print Completion Proof"
+              "div",
+              { className: "proof-footer-actions no-print" },
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "btn-secondary",
+                  onClick: function () {
+                    downloadQrPng(
+                      qrResult.matrix,
+                      (record.internId || "completion-proof") + "-completion-qr.png"
+                    );
+                  }
+                },
+                "Download QR (PNG)"
+              ),
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "btn-primary",
+                  onClick: function () {
+                    window.print();
+                  }
+                },
+                "Print Completion Proof"
+              )
             )
           )
         );
